@@ -1,0 +1,32 @@
+{
+  "name": "jungle-cabin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "verify": "node verify.mjs --tag=final --lock",
+    "legacy": "node tools/make-legacy.mjs",
+    "baseline": "node verify.mjs --tag=legacy --file=reports/index-legacy.html --lock",
+    "compare": "node tools/compare.mjs",
+    "check": "node build.mjs && node verify.mjs --tag=smoke --only=day-clear --settle=5000",
+    "verify:rain": "node verify.mjs --tag=rain-day --only=day-clear --extra=rain=1 --lock --settle=4500",
+    "verify:high": "node verify.mjs --tag=reflect-high --only=day-clear --extra=q=high --lock --settle=5000",
+    "verify:ultra": "node verify.mjs --tag=ultra-check --only=day-clear --extra=q=ultra --lock --settle=5000",
+    "probe": "node tools/probe-fp.mjs && node tools/probe-interact.mjs",
+    "probe:rare": "node tools/probe-rare.mjs",
+    "probe:journal": "node tools/probe-journal.mjs",
+    "probe:avatar": "node tools/probe-avatar.mjs",
+    "probe:phase18": "node tools/probe-phase18.mjs",
+    "probe:world": "node tools/probe-world.mjs",
+    "probe:touch": "node tools/probe-touch.mjs",
+    "verify:phase19": "node build.mjs && node verify.mjs --tag=phase19 --lock && node tools/probe-forage.mjs && node tools/probe-touch.mjs && node tools/probe-berry.mjs after",
+    "check:module": "node tools/check-module.mjs",
+    "verify:phase16": "node verify.mjs --tag=phase16 --lock && node tools/probe-rare.mjs && node tools/probe-journal.mjs && node tools/probe-avatar.mjs",
+    "verify:phase18": "node build.mjs && node verify.mjs --tag=phase18 --lock && node tools/probe-phase18.mjs && node tools/probe-rare.mjs && node tools/probe-journal.mjs && node tools/probe-forage.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^25.16.0",
+    "three": "^0.160.0"
+  }
+}

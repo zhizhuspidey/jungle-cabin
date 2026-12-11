@@ -1,0 +1,10 @@
+node_modules/
+shots/
+reports/
+backup/
+.idea/
+.workbuddy/
+
+# 构建产物（由 npm run build 从 app.html 生成）
+index.html
+index-cdn.html
