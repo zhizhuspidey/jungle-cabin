@@ -2118,6 +2118,7 @@ function window_(x, z, ry){
   const w = 1.15, h = .95;
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h), MAT.glass);
   glass.position.set(0,0,0);
+  glass.userData.noCast = true;      // 玻璃不投影：月光/日光才能透过窗洞照进屋里
   g.add(glass);
   const fr = MAT.logDk;
   const t = .07;
@@ -2361,38 +2362,65 @@ window_( W_D/2 + .01, 0,  Math.PI/2);
   const stretcher = new THREE.Mesh(new THREE.BoxGeometry(1.5,.06,.06), MAT.logDk);
   stretcher.position.set(HX + 1.75, .16 + bGY, HZ + 1.0); stretcher.castShadow = true; cabin.add(stretcher);
 
-  // 门边长明灯
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(.06,.06,.5), MAT.metal);
-  arm.position.set(.95, 2.62, HZ + .12); cabin.add(arm);
-  const lantern = new THREE.Mesh(new THREE.BoxGeometry(.30,.36,.30), MAT.metal);
-  lantern.position.set(.95, 2.36, HZ + .38); cabin.add(lantern);
-  // 灯笼骨架：四角立柱 + 锥顶 + 底座 + 挂环，夜里发光的不再是一个纯方块
-  for (const dx of [-.14,.14]) for (const dz of [-.14,.14]){
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(.026,.40,.026), MAT.metal);
-    bar.position.set(.95+dx, 2.36, HZ+.38+dz); cabin.add(bar);
+  // 门边长明灯：镂空锻铁油灯 —— 弯曲壁架 + 短挂链 + 通风帽 + 四根细棱柱 + 双面玻璃罩 + 灯油杯 + 发光灯芯。
+  // 中心坐标固定 (.95, 2.36, HZ+.38)：交互代理盒、lanternPos、lanternLight 都以它为准。
+  const LX = .95, LY = 2.36, LZ = HZ + .38;
+  const iron = (geo) => { const m = new THREE.Mesh(geo, MAT.metal); cabin.add(m); return m; };
+
+  // 壁架：墙面固定板 + 向上外弯的锻铁臂（末端落在灯的正上方）+ 臂根涡卷
+  iron(new THREE.BoxGeometry(.11, .26, .03)).position.set(LX, 2.50, HZ + .016);
+  const armCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(LX, 2.50, HZ + .02),
+    new THREE.Vector3(LX, 2.55, HZ + .11),
+    new THREE.Vector3(LX, 2.69, HZ + .24),
+    new THREE.Vector3(LX, 2.84, HZ + .34),
+    new THREE.Vector3(LX, 2.905, LZ),
+  ]);
+  iron(new THREE.TubeGeometry(armCurve, 20, .014, 6, false));
+  const curl = iron(new THREE.TorusGeometry(.052, .009, 6, 16, Math.PI * 1.6));
+  curl.position.set(LX, 2.43, HZ + .075); curl.rotation.y = Math.PI / 2;
+
+  // 短挂链：4 节环扣交替 90°，从臂端垂到帽顶吊环
+  for (let i = 0; i < 4; i++){
+    const link = iron(new THREE.TorusGeometry(.020, .0052, 6, 10));
+    link.position.set(LX, 2.868 - i * .034, LZ);
+    link.rotation.y = (i % 2) * Math.PI / 2;
+    link.scale.set(1, 1.3, 1);
   }
-  const lc = new THREE.Mesh(new THREE.ConeGeometry(.23,.13,4), MAT.metal);
-  lc.position.set(.95, 2.60, HZ+.38); lc.rotation.y = Math.PI/4; cabin.add(lc);
-  const lb = new THREE.Mesh(new THREE.BoxGeometry(.34,.05,.34), MAT.metal);
-  lb.position.set(.95, 2.17, HZ+.38); cabin.add(lb);
-  const hook = new THREE.Mesh(new THREE.TorusGeometry(.05,.012,6,10,Math.PI), MAT.metal);
-  hook.position.set(.95, 2.69, HZ+.38); cabin.add(hook);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(.11, 12, 10),
-    new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: new THREE.Color('#ffb14e'), emissiveIntensity: 0 }));
-  bulb.position.copy(lantern.position); cabin.add(bulb);
-  // 灯笼玻璃罩：半透明暖玻璃包住灯芯，夜里看到的是一团光而不是一个空框
+
+  // 灯体：底座 + 4 根细棱柱 + 上框 + 四坡通风帽 + 帽顶短筒 + 吊环（全部镂空，不再有包死内部的实心铁盒）
+  iron(new THREE.BoxGeometry(.27, .034, .27)).position.set(LX, LY - .165, LZ);
+  for (const dx of [-.115, .115]) for (const dz of [-.115, .115])
+    iron(new THREE.BoxGeometry(.020, .30, .020)).position.set(LX + dx, LY, LZ + dz);
+  iron(new THREE.BoxGeometry(.27, .028, .27)).position.set(LX, LY + .16, LZ);
+  const lcap = iron(new THREE.ConeGeometry(.205, .12, 4)); lcap.position.set(LX, LY + .234, LZ); lcap.rotation.y = Math.PI / 4;
+  iron(new THREE.CylinderGeometry(.030, .046, .055, 8)).position.set(LX, LY + .32, LZ);
+  iron(new THREE.CylinderGeometry(.050, .050, .012, 8)).position.set(LX, LY + .353, LZ);
+  iron(new THREE.TorusGeometry(.024, .006, 6, 12)).position.set(LX, LY + .378, LZ);
+  // 灯油杯：托在底座中央，灯芯立在杯口
+  iron(new THREE.CylinderGeometry(.052, .036, .05, 10)).position.set(LX, LY - .12, LZ);
+
+  // 玻璃罩：双面透明 + 极低粗糙度吃 IBL 反射（折射用环境反射近似，不开 transmission 以免多一次全屏 pass）
   const shadeMat = new THREE.MeshStandardMaterial({
-    color: 0xffd9a0, transparent: true, opacity: .30, roughness: .12, metalness: 0,
-    side: THREE.DoubleSide, emissive: new THREE.Color('#ffb14e'), emissiveIntensity: 0
+    color: 0xffd9a0, transparent: true, opacity: .24, roughness: .05, metalness: 0,
+    side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true,
+    emissive: new THREE.Color('#ffb14e'), emissiveIntensity: 0
   });
-  const shade = new THREE.Mesh(new THREE.BoxGeometry(.255, .30, .255), shadeMat);
-  shade.position.copy(lantern.position); cabin.add(shade);
+  const shade = new THREE.Mesh(new THREE.BoxGeometry(.205, .29, .205), shadeMat);
+  shade.position.set(LX, LY, LZ);
+  shade.userData.keep = true; shade.userData.noCast = true;
+  cabin.add(shade);
   cabin.userData.shadeMat = shadeMat;
-  // 挂灯绳：从雨棚臂端垂到灯笼挂环，挂接关系真实
-  const rope = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, .16, 5), MAT.metal);
-  rope.position.set(.95, 2.65, HZ + .375); cabin.add(rope);
+
+  // 发光灯芯：独立网格 + keep，引用不再靠 emissive 十六进制反查
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(.036, 12, 10),
+    new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: new THREE.Color('#ffb14e'), emissiveIntensity: 0 }));
+  bulb.scale.set(1, 1.75, 1);
+  bulb.position.set(LX, LY - .03, LZ);
+  bulb.userData.keep = true; bulb.userData.noCast = true;
+  cabin.add(bulb);
   cabin.userData.bulb = bulb;
-  cabin.userData.lanternPos = lantern.position.clone();
+  cabin.userData.lanternPos = new THREE.Vector3(LX, LY, LZ);
 
   // 门前脚垫（贴在地台面上，外移避开门槛石 —— 此前陷进台板还会与门槛石穿插）
   const matpad = new THREE.Mesh(new THREE.BoxGeometry(1.15,.035,.62), MAT.logDk);
@@ -2516,7 +2544,12 @@ window_( W_D/2 + .01, 0,  Math.PI/2);
   };
 }
 
-cabin.traverse(o => { if (o.isMesh && !o.userData.noShadow){ o.castShadow = true; o.receiveShadow = true; } });
+/* 投影标记：玻璃/透明件与显式 noCast 的网格不投影；合并时按 castShadow 分桶，不会被统一强开 */
+cabin.traverse(o => {
+  if (!o.isMesh || o.userData.noShadow) return;
+  o.castShadow = !o.userData.noCast && !(o.material && o.material.transparent);
+  o.receiveShadow = true;
+});
 
 /* --- 静态几何合并：把几十个木头/板材按材质并成几个网格，减少绘制调用 --- */
 {
@@ -2524,9 +2557,10 @@ cabin.traverse(o => { if (o.isMesh && !o.userData.noShadow){ o.castShadow = true
   const buckets = new Map();
   cabin.traverse(o => {
     if (!o.isMesh) return;
-    if (o.userData.keep) return;      // 门叶等需独立动画的网格不参与静态合并
-    const key = o.material.uuid;
-    if (!buckets.has(key)) buckets.set(key, { mat: o.material, geos: [] });
+    if (o.userData.keep) return;      // 门叶/灯芯/玻璃罩等需独立引用或动画的网格不参与静态合并
+    // 分桶键带上 castShadow：投影件与不投影件各自合并，合并后的网格沿用原始投影属性
+    const key = o.material.uuid + (o.castShadow ? '|c' : '|n');
+    if (!buckets.has(key)) buckets.set(key, { mat: o.material, cast: o.castShadow, geos: [] });
     const g = o.geometry.clone();
     g.applyMatrix4(o.matrixWorld);
     // 去掉各几何体自己的包围球，合并后重算
@@ -2534,26 +2568,20 @@ cabin.traverse(o => { if (o.isMesh && !o.userData.noShadow){ o.castShadow = true
     buckets.get(key).geos.push(g);
   });
   const merged = [];
-  buckets.forEach(({ mat, geos }) => {
+  buckets.forEach(({ mat, cast, geos }) => {
     const g = geos.length > 1 ? mergeGeometries(geos, false) : geos[0];
     if (!g) return;
     g.computeBoundingSphere();
     const m = new THREE.Mesh(g, mat);
-    m.castShadow = true; m.receiveShadow = true;
+    m.castShadow = cast; m.receiveShadow = true;
     merged.push(m);
   });
-  // keep 顶层节点（门铰链组、交互代理）在清空前记录，合并后按原样挂回
+  // keep 顶层节点（门铰链组、交互代理、灯芯、玻璃罩）在清空前记录，合并后按原样挂回
   const keepers = cabin.children.filter(ch =>
     ch.userData.keep || (ch.children && ch.children.some(c => c.userData.keep)));
   while (cabin.children.length) cabin.remove(cabin.children[0]);
   merged.forEach(m => cabin.add(m));
   keepers.forEach(m => cabin.add(m));
-  // 合并后把动画用的引用接回来（材质是同一份实例，改自发光仍然有效）
-  cabin.traverse(o => {
-    if (o.isMesh && o.material && o.material.emissive &&
-        o.material.emissive.getHexString() === 'ffb14e') cabin.userData.bulb = o;
-  });
-  cabin.userData.bulb = cabin.userData.bulb || null;
 }
 
 /* --- 接地阴影：树根、墙脚、门廊附近的地面压暗，物体才不会"浮"在地上 --- */
@@ -3996,18 +4024,15 @@ const fill = new THREE.DirectionalLight(0xcfe0d8, 0);
 fill.position.set(-14, 9, 16);
 scene.add(fill);
 
-const roomLightA = new THREE.PointLight(0xffb45e, 0, 9, 2);
-roomLightA.position.set(-1.1, 2.1, 0);
+/* 室内灯：位置收在屋内中央、衰减距离 4.2（墙外基本归零），强度随昼夜与炉火联动 —— 不再穿墙漏光 */
+const roomLightA = new THREE.PointLight(0xffb45e, 0, 4.2, 2);
+roomLightA.position.set(-.55, 2.05, -.15);
 scene.add(roomLightA);
-const roomLightB = new THREE.PointLight(0xffb45e, 0, 9, 2);
-roomLightB.position.set(1.4, 2.1, -.8);
+const roomLightB = new THREE.PointLight(0xffb45e, 0, 4.2, 2);
+roomLightB.position.set(.65, 2.05, .25);
 scene.add(roomLightB);
 const lanternLight = new THREE.PointLight(0xffb14e, 0, 11, 2);
 scene.add(lanternLight);
-
-/* 夜晚的地面溢光（月光） */
-const moonFill = new THREE.DirectionalLight(0x8fb4e8, 0);
-scene.add(moonFill);
 
 /* =====================================================================
    10. 粒子：浮尘 / 萤火虫 / 炊烟
@@ -4861,15 +4886,20 @@ dofPass.enabled = Q.get('dof') === '1';
 const bloom = new UnrealBloomPass(new THREE.Vector2(RT_W0, RT_H0), .52, .34, .86);
 composer.addPass(bloom);
 
-/* pass 3：Composite —— 色散 + 亮度域锐化 + 调色 + 暗角 + 颗粒，一次全屏读写搞定。
-   关键顺序：颗粒放在锐化之后，否则锐化会把刚加的噪点一起放大（旧版噪点来源）。 */
+/* pass 3：色调映射 + sRGB 输出 —— 必须排在调色之前：
+   对比度 / 分离色调 / 暗角 / 颗粒都在 sRGB 显示域里做；在线性 HDR 空间做会把暗部噪点放大。 */
+composer.addPass(new OutputPass());
+
+/* pass 4：Composite —— 色散 + 亮度域锐化 + 调色 + 暗角 + 颗粒，一次全屏读写搞定（输入已是 sRGB）。
+   关键顺序：颗粒放在锐化之后，否则锐化会把刚加的噪点一起放大（旧版噪点来源）。
+   暗部（夜空）对锐化与颗粒都降权：夜里天空的噪点主要就是这两项叠出来的。 */
 const CompositeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTexel: { value: new THREE.Vector2(1 / RT_W0, 1 / RT_H0) },
-    uStrength: { value: .16 },
+    uStrength: { value: .30 },
     uVignette: { value: .82 },
-    uGrain: { value: .020 },
+    uGrain: { value: .008 },
     uDisp: { value: .0008 },
     uTime: U.time,
     uTint: { value: new THREE.Vector3(.02, .01, -.01) },
@@ -4896,39 +4926,42 @@ const CompositeShader = {
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - off).b;
 
-      // 1.5px 半径的亮度域 unsharp：增强中频结构，对像素噪点不敏感
+      // 1.5px 半径的亮度域 unsharp：增强中频结构，对像素噪点不敏感；暗部降权防夜空噪点
+      float l0 = dot(col, LW);
       if (uStrength > .001){
         vec2 t = uTexel * 1.5;
         vec3 n = texture2D(tDiffuse, uv + vec2(0.0, t.y)).rgb;
         vec3 s = texture2D(tDiffuse, uv - vec2(0.0, t.y)).rgb;
         vec3 e = texture2D(tDiffuse, uv + vec2(t.x, 0.0)).rgb;
         vec3 w = texture2D(tDiffuse, uv - vec2(t.x, 0.0)).rgb;
-        float lap = dot(col, LW) - (dot(n,LW)+dot(s,LW)+dot(e,LW)+dot(w,LW)) * .25;
-        col = max(col + clamp(lap, -.12, .12) * uStrength, vec3(0.0));
+        float lap = l0 - (dot(n,LW)+dot(s,LW)+dot(e,LW)+dot(w,LW)) * .25;
+        float k = uStrength * mix(.30, 1.0, smoothstep(.01, .12, l0));
+        float lapHi = lap > 0.0 ? (1.0 - smoothstep(.82, .96, l0)) : 1.0;
+        col = max(col + clamp(lap, -.10, .10) * k * lapHi, vec3(0.0));
       }
 
-      // 对比 + 饱和 + 分离色调
-      col = (col - .5) * uContrast + .5;
+      // 对比 + 饱和 + 分离色调（sRGB 域：同样的偏移量观感强得多，幅度相应收小）。
+      // 对比用 S 曲线而非 (c-.5)*k：两端不动，高光不会被推出过曝
+      vec3 sc = col * col * (3.0 - 2.0 * col);
+      col = mix(col, sc, clamp((uContrast - 1.0) * 4.0, 0.0, 1.0));
       float l = dot(col, LW);
       col = mix(vec3(l), col, uSat);
-      col += mix(vec3(-.012,.016,.030), vec3(.030,.014,-.012), smoothstep(.15,.85,l)) + uTint;
+      float hiFade = 1.0 - smoothstep(.78, .96, l);
+      col += (mix(vec3(-.006,.008,.014), vec3(.014,.006,-.006), smoothstep(.15,.85,l)) + uTint * .6) * hiFade;
 
       // 暗角
       float v = smoothstep(.96, .28, length(d) * 1.16);
-      col *= mix(1.0, v, uVignette * .55);
+      col *= mix(1.0, v, uVignette * .40);
 
-      // 颗粒放最后：不会被锐化放大
+      // 颗粒放最后：不会被锐化放大；暗部再降一档；高光区衰减防过曝
       float g = h(uv * vec2(1920.,1080.) + fract(uTime) * 137.0) - .5;
-      col += g * uGrain;
+      col += g * uGrain * mix(.35, 1.0, smoothstep(.01, .12, l)) * hiFade;
 
-      gl_FragColor = vec4(max(col, 0.0), 1.0);
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`
 };
 const compositePass = new ShaderPass(CompositeShader);
 composer.addPass(compositePass);
-
-/* pass 4：色调映射 + sRGB 输出 */
-composer.addPass(new OutputPass());
 
 /* =====================================================================
    12. 相机控制（第三人称环绕 / 第一人称行走）
@@ -5178,7 +5211,7 @@ function applyLanternLook(){
   const bulb = cabin.userData.bulb, shade = cabin.userData.shadeMat;
   ls.tint = tl.bulb.slice();
   lanternLight.color.setHex(tl.color);
-  if (bulb) bulb.material.color.setRGB(tl.bulb[0], tl.bulb[1], tl.bulb[2]);
+  if (bulb){ bulb.material.color.setRGB(tl.bulb[0], tl.bulb[1], tl.bulb[2]); bulb.material.emissive.setHex(tl.color); }
   if (shade){ shade.emissive.setHex(tl.color); shade.color.setHex(tl.color); }
 }
 /* 灯油消耗倍率：雷雨夜 ×1.9；灯越亮（reach 越大）略微更费油；吃了烤食 ×0.55 */
@@ -5699,7 +5732,7 @@ function fpCollide(px0, pz0, x, z){
   return [x, z];
 }
 
-const _fpDir = new THREE.Vector3(), _fpCam = new THREE.Vector3(), _lanternOff = new THREE.Vector3(0, -.1, .1);
+const _fpDir = new THREE.Vector3(), _fpCam = new THREE.Vector3(), _lanternOff = new THREE.Vector3(0, -.08, .22);
 /* --- 肩后跟随相机：锚点=头（地面+1.58m），绕 yaw/pitch 弧线摆到人物后上方；
        有效性：屋外相机不进屋、屋内相机不出屋、不入地、不插树干；收缩到 <0.5m 自动退化为
        眼高第一人称并隐藏人物（钓鱼时鱼竿/浮漂挂在相机上，也走这条退化路径） --- */
@@ -5810,6 +5843,61 @@ const COL = {
 };
 const tmpC = new THREE.Color(), tmpC2 = new THREE.Color();
 
+/* =====================================================================
+   12.5 程序化 IBL：PMREM 烘焙昼/暮/夜三张轻量天空环境贴图（不加载外部 HDR）
+   r160 没有 scene.environmentIntensity，这里统一改写材质 envMapIntensity 实现随 S.day 渐变
+   ===================================================================== */
+function bakeEnv(top, hor, bot, sunCol, sunDir, sunK){
+  const pm = new THREE.PMREMGenerator(renderer);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false,
+    uniforms: {
+      uTop: { value: new THREE.Color(top) }, uHor: { value: new THREE.Color(hor) },
+      uBot: { value: new THREE.Color(bot) }, uSunCol: { value: new THREE.Color(sunCol) },
+      uSunDir: { value: sunDir.clone().normalize() }, uSunK: { value: sunK },
+    },
+    vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `
+      varying vec3 vDir;
+      uniform vec3 uTop, uHor, uBot, uSunCol, uSunDir; uniform float uSunK;
+      void main(){
+        vec3 d = normalize(vDir);
+        vec3 col = mix(uBot, uHor, smoothstep(-.25, .12, d.y));
+        col = mix(col, uTop, pow(smoothstep(-.05, .65, d.y), .85));
+        float sd = max(dot(d, uSunDir), 0.0);
+        col += uSunCol * (pow(sd, 6.0) * .22 + pow(sd, 48.0) * .55) * uSunK;
+        gl_FragColor = vec4(col, 1.0);
+      }`
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(40, 24, 16), mat);
+  const envScene = new THREE.Scene();
+  envScene.add(dome);
+  const rt = pm.fromScene(envScene, .04, .1, 100);
+  dome.geometry.dispose(); mat.dispose(); pm.dispose();
+  return rt;
+}
+const ENV_DAY   = bakeEnv('#1d5c9c', '#8fa9a8', '#3d4530', '#fff3d6', new THREE.Vector3(.45, .72, .52), 1.0);
+const ENV_DUSK  = bakeEnv('#223a5e', '#b98452', '#2e2e24', '#ff9d4a', new THREE.Vector3(.60, .16, .78), .7);
+const ENV_NIGHT = bakeEnv('#0d1a34', '#223b60', '#0e151d', '#9fc3f2', skyUniforms.uMoonDir.value, .65);
+scene.environment = ENV_DAY.texture;
+
+/* 材质登记：r160 的 IBL 强度只能逐材质设 envMapIntensity；惰性加载的材质（人物）靠周期性重扫补登记 */
+const envMats = new Set();
+let _envScanTick = 0;
+function setEnvIntensity(v){
+  if (_envScanTick++ % 30 === 0){
+    scene.traverse(o => {
+      const m = o.material;
+      if (!m) return;
+      if (Array.isArray(m)) m.forEach(x => { if (x && x.isMeshStandardMaterial) envMats.add(x); });
+      else if (m.isMeshStandardMaterial) envMats.add(m);
+    });
+  }
+  envMats.forEach(m => { m.envMapIntensity = v; });
+}
+
+const _sunDayPos = new THREE.Vector3(), _moonPos = new THREE.Vector3();
+
 function applyState(dt){
   // 平滑趋近目标
   const k = 1 - Math.pow(.0025, dt);
@@ -5822,16 +5910,22 @@ function applyState(dt){
   const gold = Math.exp(-((d - .42) * (d - .42)) / (.16 * .16));
 
   // 太阳/月亮方位：正午高悬，晨昏（d≈0.4~0.5）贴近地平线 —— 黄金时刻才有掠射暖光和长影。
-  // 方位角在黄金时刻摆到默认机位正前方（视线方向），让落日盘/暖辉/长影都落进画面
+  // 方位角在黄金时刻摆到默认机位正前方（视线方向），让落日盘/暖辉/长影都落进画面。
+  // 入夜后（d<.34）同一盏带阴影的主灯平滑转向 uMoonDir 充当月光，不再另设方向相反的无影 moonFill。
   const el = Math.max(.12, Math.pow(d, 1.6) * .72);
   const az = THREE.MathUtils.lerp(2.5, 1.05, d) + gold * 2.2;
   const dist = 46;
-  sun.position.set(Math.cos(az)*Math.cos(el)*dist, Math.sin(el)*dist, Math.sin(az)*Math.cos(el)*dist);
+  _sunDayPos.set(Math.cos(az)*Math.cos(el)*dist, Math.sin(el)*dist, Math.sin(az)*Math.cos(el)*dist);
+  const moonK = 1 - THREE.MathUtils.smoothstep(d, .02, .34);
+  if (moonK > .001){
+    _moonPos.copy(skyUniforms.uMoonDir.value).multiplyScalar(dist);
+    sun.position.lerpVectors(_sunDayPos, _moonPos, moonK).setLength(dist);   // 归一化：两方位夹角大时插值会缩短半径
+  } else sun.position.copy(_sunDayPos);
   sun.target.position.set(0, 1.2, 0);
   sun.target.updateMatrixWorld();
 
   sun.color.copy(tmpC.copy(COL.sunNight).lerp(COL.sunDay, d));
-  sun.intensity = THREE.MathUtils.lerp(.42, 3.05, d) * (1 - f*.32) * (1 - wet*.52);
+  sun.intensity = THREE.MathUtils.lerp(2.30, 3.05, d) * (1 - f*.32) * (1 - wet*.52);
   if (gold > .003){
     sun.color.lerp(tmpC2.set('#ff9d4a'), gold * .75);
   }
@@ -5839,12 +5933,16 @@ function applyState(dt){
   hemi.color.copy(tmpC.copy(COL.hemiSkyN).lerp(COL.hemiSkyD, d));
   hemi.groundColor.copy(tmpC2.copy(COL.hemiGndN).lerp(COL.hemiGndD, d));
   if (gold > .003) hemi.color.lerp(tmpC.set('#d8a468'), gold * .30);
-  hemi.intensity = THREE.MathUtils.lerp(1.10, 1.75, d) * (1 - f*.18) * (1 - wet*.10);
-  fill.intensity = THREE.MathUtils.lerp(.30, .95, d) * (1 - f*.25) * (1 - wet*.30);
-  amb.intensity = THREE.MathUtils.lerp(.10, .38, d) * (1 - f*.30) * (1 - wet*.15);
+  // 补光整体压低（IBL 已提供环境光）：受光面与树荫的明暗反差才拉得开；
+  // 夜里主灯改投月影后正面全是背光面，环境补光适当补底即可，避免整片夜景泛白
+  hemi.intensity = THREE.MathUtils.lerp(.90, .45, d) * (1 - f*.18) * (1 - wet*.10);
+  fill.intensity = THREE.MathUtils.lerp(.24, .22, d) * (1 - f*.25) * (1 - wet*.30);
+  amb.intensity = THREE.MathUtils.lerp(.07, .05, d) * (1 - f*.30) * (1 - wet*.15);
 
-  moonFill.intensity = (1 - d) * 2.2 * (1 - wet*.8);
-  moonFill.position.copy(skyUniforms.uMoonDir.value).multiplyScalar(60);   // 月光方位与天上月盘对齐（此前两者指向不同天区）
+  // IBL：昼/暮/夜三张环境贴图按 S.day 切换，强度随昼夜平滑（夜里温和，黄昏不爆亮）
+  const envSel = d > .62 ? ENV_DAY : (d > .30 ? ENV_DUSK : ENV_NIGHT);
+  if (scene.environment !== envSel.texture) scene.environment = envSel.texture;
+  setEnvIntensity(THREE.MathUtils.lerp(.82, .70, d) * (1 - wet*.15));
 
   // 雾
   const dens = THREE.MathUtils.lerp(.0055, .023, f) * THREE.MathUtils.lerp(1.0, 1.25, 1-d) + wet*.007;
@@ -5858,7 +5956,7 @@ function applyState(dt){
   skyUniforms.uTop.value.copy(tmpC.copy(COL.nightTop).lerp(COL.dayTop, d));
   skyUniforms.uHorizon.value.copy(tmpC.copy(COL.nightHor).lerp(COL.dayHor, d));
   skyUniforms.uBot.value.copy(tmpC.copy(COL.nightBot).lerp(COL.dayBot, d));
-  skyUniforms.uSunDir.value.copy(sun.position).normalize();
+  skyUniforms.uSunDir.value.copy(_sunDayPos).normalize();
   skyUniforms.uSunCol.value.copy(sun.color);
   skyUniforms.uGold.value = gold;
   if (gold > .003) skyUniforms.uHorizon.value.lerp(tmpC.set('#e8a25c'), gold*.55);
@@ -5877,8 +5975,10 @@ function applyState(dt){
   const nightK = 1 - d;
   MAT.glass.emissiveIntensity = nightK * 1.25 +
     window.__fireState.level * .45 * (.35 + .65 * nightK);   // 炉火映窗：黄昏也能看到窗内暖光
-  roomLightA.intensity = nightK * 19;
-  roomLightB.intensity = nightK * 12;
+  // 室内灯：夜里才亮，且跟着炉火一起明灭（炉火熄了就只剩一点余光）
+  const roomK = nightK * (.26 + .74 * window.__fireState.level);
+  roomLightA.intensity = roomK * 15;
+  roomLightB.intensity = roomK * 9;
   const lanOn = window.__lanternState.on ? 1 : 0;   // 灯笼开关：熄灭时灯光与灯芯一起暗下
   /* 阶段17：灯笼「还亮不亮」由耐久决定 —— 灯油见底时光先暗下来（不是啪一下灭），
      外观上等于「快烧完了」的视觉预告
@@ -5890,17 +5990,17 @@ function applyState(dt){
   const lanHot = 1 + lsS.hotT * .45;                          // 借火/金萤的短暂过亮
   const lanLit = lsS.level * lanFuelK;
   const reachK = lanternReachK();
-  lanternLight.intensity = nightK * 13 * lanLit * lanHot * (.75 + .25 * reachK);
+  lanternLight.intensity = nightK * 7.2 * lanLit * lanHot * (.75 + .25 * reachK);
   lanternLight.distance = 11 * reachK;
   lanternLight.position.copy(cabin.userData.lanternPos).add(_lanternOff);
   if (cabin.userData.bulb){
-    cabin.userData.bulb.material.emissiveIntensity = nightK * 1.5 * lanLit * lanHot;
+    cabin.userData.bulb.material.emissiveIntensity = nightK * .70 * lanLit * lanHot;
     const tb = lsS.tint || [1, .85, .62];
     cabin.userData.bulb.material.color.setRGB(
       tb[0], tb[1] * (.55 + .45 * lanLit), tb[2] * (.4 + .6 * lanLit));   // 快灭时灯芯转暗红
   }
   if (cabin.userData.shadeMat){
-    cabin.userData.shadeMat.emissiveIntensity = nightK * .8 * lanLit * lanHot;
+    cabin.userData.shadeMat.emissiveIntensity = nightK * .16 * lanLit * lanHot;
   }
   fireMat.uniforms.uOpacity.value = Math.pow(nightK, 1.4) * .95 * (1 - wet);
   dustMat.uniforms.uOpacity.value = (.035 + .10 * d) * (1 - f*.35) * (1 - wet*.75);
@@ -5909,11 +6009,11 @@ function applyState(dt){
   if (dustMat.userData.pts) dustMat.userData.pts.visible = dustMat.uniforms.uOpacity.value > .004;
   if (smokeMat.userData.pts) smokeMat.userData.pts.visible = smokeMat.uniforms.uOpacity.value > .004;
 
-  // Bloom：夜里放宽阈值让灯笼/窗光晕开，白天收紧，避免中间调整片发灰
-  bloom.strength  = THREE.MathUtils.lerp(.60, .42, d);
-  bloom.threshold = THREE.MathUtils.lerp(.72, .86, d);
+  // Bloom：夜里放宽阈值让灯笼/窗光晕开，白天收紧，避免中间调整片发灰；阈值不过低以免吞没灯笼骨架或过曝
+  bloom.strength  = THREE.MathUtils.lerp(.46, .42, d);
+  bloom.threshold = THREE.MathUtils.lerp(.84, .86, d);
   bloom.radius    = .34;
-  compositePass.uniforms.uGrain.value = THREE.MathUtils.lerp(.020, .012, d);
+  compositePass.uniforms.uGrain.value = THREE.MathUtils.lerp(.009, .006, d);
   compositePass.uniforms.uSat.value   = THREE.MathUtils.lerp(1.02, 1.07, d);
   compositePass.uniforms.uTint.value.set(
     THREE.MathUtils.lerp(-.004, .014, d),
@@ -5982,7 +6082,7 @@ function applyState(dt){
     // 水面
     waterU.uDay.value = d;
     waterU.uRain.value = wet;
-    waterU.uSunDir.value.copy(skyUniforms.uSunDir.value);
+    waterU.uSunDir.value.copy(sun.position).normalize();
     waterU.uSunCol.value.copy(sun.color);
     waterU.uSkyCol.value.copy(skyUniforms.uHorizon.value).lerp(skyUniforms.uTop.value, .45);
     waterU.uFogColor.value.copy(scene.fog.color);
@@ -6793,9 +6893,9 @@ function applyPixelRatio(v){
   depthTex.image.width = w; depthTex.image.height = h;
   depthTex.needsUpdate = true;
 
-  // 锐化补偿：pr 越低补得越多，基础量只留一点点
+  // 锐化补偿：pr 越低补得越多；基础量比线性域时期略高（sRGB 域里 unsharp 的观感更收敛）
   compositePass.uniforms.uTexel.value.set(1 / w, 1 / h);
-  compositePass.uniforms.uStrength.value = Math.min(.62, .16 + Math.max(0, (1 / pr - 1) * 1.25));
+  compositePass.uniforms.uStrength.value = Math.min(.62, .30 + Math.max(0, (1 / pr - 1) * 1.25));
 
   // 粒子点大小跟随像素比（旧版只在初始化时取一次，改分辨率后会失配）
   for (const m of [dustMat, fireMat, smokeMat, dripMat, flameMat]) {
