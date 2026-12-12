@@ -70,14 +70,19 @@ export function createGroundMaterial({ TEX, U }) {
   return m;
 }
 
-export function createCabinMaterials({ TEX, inject }) {
+export function createCabinMaterials({ TEX }) {
   return {
-    log: inject(new THREE.MeshStandardMaterial({
+    /* 圆木不再走 inject：它的 vUp=uv.y 纵向明暗渐变会让门窗断开处的短段圆木出现生硬色差 */
+    log: new THREE.MeshStandardMaterial({
       map: TEX.log, bumpMap: TEX.logBump, bumpScale: .045, color: 0xe6d6b8, roughness: .90,
-    }), { key: 'log' }),
+    }),
     logDk: new THREE.MeshStandardMaterial({ color: 0x6b5238, roughness: .92 }),
     plank: new THREE.MeshStandardMaterial({
       map: TEX.plank, bumpMap: TEX.plankBump, bumpScale: .028, color: 0xd8c2a0, roughness: .88,
+    }),
+    /* 山墙竖向企口木板：与甲板共用同一张木板贴图，色号略深以区分立面 */
+    gable: new THREE.MeshStandardMaterial({
+      map: TEX.plank, bumpMap: TEX.plankBump, bumpScale: .034, color: 0xc4ab86, roughness: .90,
     }),
     roof: new THREE.MeshStandardMaterial({
       map: TEX.shingle, bumpMap: TEX.shingleBump, bumpScale: .055, color: 0xb9bcc0, roughness: .84, metalness: .05,
@@ -89,7 +94,20 @@ export function createCabinMaterials({ TEX, inject }) {
     glass: new THREE.MeshStandardMaterial({
       color: 0x243033, roughness: .16, metalness: .45,
       emissive: new THREE.Color('#ffb45e'), emissiveIntensity: 0,
+      /* 双面半透明：进屋后也能看见玻璃；depthWrite 关掉避免透明排序穿帮 */
+      transparent: true, opacity: .46, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true,
     }),
     metal: new THREE.MeshStandardMaterial({ color: 0x353838, roughness: .46, metalness: .72 }),
+    /* 第 4 批新增：门垫草编 / 室内地毯 / 自然石板踏石 */
+    woven: new THREE.MeshStandardMaterial({ map: TEX.woven, roughness: .95 }),
+    rug: new THREE.MeshStandardMaterial({ map: TEX.rug, roughness: .95 }),
+    slab: new THREE.MeshStandardMaterial({ map: TEX.slab, roughness: .93 }),
+    /* 第 5 批新增：自然花岗岩 / 湿苔岩（岸石、山石专用；彻底摆脱砌墙砖缝的 stone） */
+    rock: new THREE.MeshStandardMaterial({
+      map: TEX.rock, bumpMap: TEX.rockBump, bumpScale: .09, color: 0xffffff, roughness: .93,
+    }),
+    mossRock: new THREE.MeshStandardMaterial({
+      map: TEX.mossRock, bumpMap: TEX.rockBump, bumpScale: .11, color: 0xffffff, roughness: .80,
+    }),
   };
 }

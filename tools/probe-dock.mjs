@@ -14,7 +14,7 @@ const errors = [];
 page.on('pageerror', e => errors.push(String(e).slice(0, 240)));
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 200)); });
 
-await page.goto(`file:///${ROOT}/index.html?day=1&fog=0&envoff=1&nolock=1&pr=1`, { waitUntil: 'load', timeout: 60000 });
+await page.goto(`file:///${ROOT}/index.html?day=1&fog=0&envoff=1&nolock=1&pr=1`, { waitUntil: 'domcontentloaded', timeout: 120000 });
 await page.waitForFunction('window.__READY === true', { timeout: 20000 });
 
 const r = await page.evaluate(() => {

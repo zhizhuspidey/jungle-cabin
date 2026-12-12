@@ -353,6 +353,14 @@
     });
     if (opts.hideHead) headMeshes.forEach((m) => { m.visible = false; });
 
+    /* 主要网格开启真实投影（顶点量 ≥ 2000 的头发/衣物/裤子/皮肤），
+       睫毛、眼球、发饰等小配件不开，省下阴影通道的绘制调用 */
+    root.traverse((object) => {
+      if (!(object.isMesh || object.isSkinnedMesh)) return;
+      const pos = object.geometry && object.geometry.attributes.position;
+      object.castShadow = !!pos && pos.count >= 2000;
+    });
+
     if (opts.cutoutHair) {
       const fixCutout = (mat) => {
         if (!mat) return;
@@ -381,7 +389,7 @@
     const shadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.55, 20),
       new THREE.MeshBasicMaterial({
-        color: 0x000000, transparent: true, opacity: 0.30, depthWrite: false, toneMapped: false
+        color: 0x000000, transparent: true, opacity: 0.12, depthWrite: false, toneMapped: false
       })
     );
     shadow.rotation.x = -Math.PI / 2;

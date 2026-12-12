@@ -1032,7 +1032,7 @@ scene.add(world);
 function rnd(a, b){ return a + R() * (b - a); }
 function pick(arr){ return arr[(R()*arr.length)|0]; }
 
-const { treeSpots, FLOWER_N, flowers } = buildVegetation({
+const { treeSpots, reflKeep, reflBake } = buildVegetation({
   world, TEX, inject, R, rnd, D, drnd, LAKE, lakeEdge, inPond, terrainH,
 });
 
@@ -1087,7 +1087,7 @@ finalizeCabinGeometry({ cabin });
    rimR 的 uv 语义：本几何把「到岸距离比例 rr」同时写进 uv.x/uv.y，
    Chebyshev 公式不变即得纯正的径向边缘淡出（条带/圆盘水洼语义不受影响）
    ===================================================================== */
-const { waterU, water, puddles } = buildLakeSurfaceAndShore({
+const { waterU, water, puddles, padSpots, setPuddleLevel } = buildLakeSurfaceAndShore({
   scene, TEX, MAT, U, inject, LAKE, WATER_Y, lakeEdge, terrainH, D, drnd,
 });
 buildScatteredRocks({ scene, MAT, D, drnd, inPond, terrainH });
@@ -1343,9 +1343,11 @@ function updateForage(dt){
 }
 
 let rodGroup, bobber, fishLine;
-const { ripples, spawnRipple, updateRipples, tryWaterAt, REFL_ON, renderReflection } = buildLakeWaterFeatures({
+const { ripples, spawnRipple, updateRipples, tryWaterAt, REFL_ON, renderReflection, setReflEnabled } = buildLakeWaterFeatures({
   scene, renderer, camera, QUALITY, LAKE, WATER_Y, lakeEdge,
-  waterU, water, puddles, flowers, FLOWER_N, D, drnd,
+  waterU, water, puddles, padSpots, D, drnd,
+  reflKeep: [sky, terrain, ...reflKeep],
+  reflBake: [cabin, ...reflBake],
   getFishingVisuals: () => ({ rodGroup, bobber, fishLine }),
 });
 
@@ -1381,15 +1383,42 @@ function addSideAttr(geo, s){
   return geo;
 }
 
+/* 翅片：根边贴身体、沿 ±z 展开的单个四边形（扑翼绕身体轴 x 摆动）；uv 由调用方给出 */
+function wingQuad(chord, span, zRoot, side, xOff, uv){
+  const h = chord / 2, z0 = zRoot * side, z1 = (zRoot + span) * side;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([
+    xOff + h, 0, z0,   xOff + h, 0, z1,   xOff - h, 0, z1,   xOff - h, 0, z0,
+  ], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aSide', new THREE.Float32BufferAttribute(new Float32Array(4).fill(side), 1));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  g.computeVertexNormals();
+  return g;
+}
+function setUV(g, u, v){
+  const a = g.attributes.uv;
+  for (let i = 0; i < a.count; i++) a.setXY(i, u, v);
+  return g;
+}
+function tintGeo(g, r, gg, b){
+  const n = g.attributes.position.count, a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++){ a[i*3] = r; a[i*3+1] = gg; a[i*3+2] = b; }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(a, 3));
+  return g;
+}
+
 /* --- 蝴蝶 --- */
 const BUT_N = 9;
+/* 翅片 uv：u 沿翼展（翅根在 u=.5），v 沿身体轴（翅根在 v=1，头朝 +x） */
 const butGeo = mergeGeometries([
-  addSideAttr(new THREE.BoxGeometry(.15, .035, .035), 0),
-  addSideAttr(new THREE.PlaneGeometry(.20, .13).rotateX(-Math.PI/2).translate(0, .02, .085), 1),
-  addSideAttr(new THREE.PlaneGeometry(.20, .13).rotateX(-Math.PI/2).translate(0, .02, -.085), -1),
+  addSideAttr(tintGeo(setUV(new THREE.BoxGeometry(.15, .035, .035), .625, .766), .14, .12, .11), 0),
+  addSideAttr(tintGeo(wingQuad(.22, .15, .02, 1, 0, [.5, 1, 1, 1, 1, 0, .5, 0]).translate(0, .02, 0), 1, 1, 1), 1),
+  addSideAttr(tintGeo(wingQuad(.22, .15, .02, -1, 0, [.5, 1, 0, 1, 0, 0, .5, 0]).translate(0, .02, 0), 1, 1, 1), -1),
 ], false);
 const butMat = injectFlap(new THREE.MeshStandardMaterial({
-  color: 0xffffff, roughness: .75, metalness: 0, side: THREE.DoubleSide
+  color: 0xffffff, roughness: .75, metalness: 0, side: THREE.DoubleSide,
+  map: TEX.butterflyWing, alphaTest: .5, vertexColors: true,
 }), 'b', 15.0, .85);
 const butterflies = new THREE.InstancedMesh(butGeo, butMat, BUT_N);
 butterflies.frustumCulled = false;
@@ -1442,15 +1471,18 @@ scene.add(birds);
 
 /* --- 蜻蜓：水塘上方低飞的细长身体 + 四片长翼，白天在水面上点水 --- */
 const DRF_N = 6;
+/* 身体沿 x（头朝 +x），四片长翼沿 ±z 展开：翅片 uv 的 v 沿翼展（翅根在 v=1），u 沿翅弦 */
 const drfGeo = mergeGeometries([
-  addSideAttr(new THREE.BoxGeometry(.03, .16, .018), 0),
-  addSideAttr(new THREE.PlaneGeometry(.30, .075).rotateX(-Math.PI/2).translate(0, .03, .05), 1),
-  addSideAttr(new THREE.PlaneGeometry(.30, .075).rotateX(-Math.PI/2).translate(0, .03, -.05), -1),
-  addSideAttr(new THREE.PlaneGeometry(.26, .06).rotateX(-Math.PI/2).translate(0, .02, .045), 1),
-  addSideAttr(new THREE.PlaneGeometry(.26, .06).rotateX(-Math.PI/2).translate(0, .02, -.045), -1),
+  addSideAttr(setUV(new THREE.BoxGeometry(.16, .022, .020), .6875, .234), 0),
+  addSideAttr(setUV(new THREE.BoxGeometry(.032, .028, .030).translate(.085, 0, 0), .6875, .234), 0),
+  addSideAttr(wingQuad(.075, .30, .012, 1, .030, [1, 1, 1, 0, 0, 0, 0, 1]).translate(0, .03, 0), 1),
+  addSideAttr(wingQuad(.075, .30, .012, -1, .030, [1, 1, 1, 0, 0, 0, 0, 1]).translate(0, .03, 0), -1),
+  addSideAttr(wingQuad(.060, .26, .012, 1, -.040, [1, 1, 1, 0, 0, 0, 0, 1]).translate(0, .02, 0), 1),
+  addSideAttr(wingQuad(.060, .26, .012, -1, -.040, [1, 1, 1, 0, 0, 0, 0, 1]).translate(0, .02, 0), -1),
 ], false);
 const drfMat = injectFlap(new THREE.MeshStandardMaterial({
-  color: 0x9fb8c4, roughness: .55, metalness: .1, side: THREE.DoubleSide, transparent: true, opacity: .9
+  color: 0x9fb8c4, roughness: .55, metalness: .1, side: THREE.DoubleSide, transparent: true, opacity: .9,
+  map: TEX.dragonflyWing, alphaTest: .08,
 }), 'drf', 22.0, .55);
 const dragonflies = new THREE.InstancedMesh(drfGeo, drfMat, DRF_N);
 dragonflies.frustumCulled = false;
@@ -1880,7 +1912,7 @@ const {
   FISH_KINDS, FISH_N, fishes, fishParams, fishCond, updateFish,
   FISH_SPOTS, fishGroup, rodGroup: _rodGroup, rodTip, bobber: _bobber, lineGeo, fishLine: _fishLine,
 } = buildFishingAssets({
-  scene, camera, U, inject, S, LAKE, WATER_Y, lakeEdge, terrainH, DOCK, D, drnd,
+  scene, camera, U, inject, S, TEX, LAKE, WATER_Y, lakeEdge, terrainH, DOCK, D, drnd,
   getFS: () => FS,
 });
 rodGroup = _rodGroup; bobber = _bobber; fishLine = _fishLine;
@@ -2278,16 +2310,21 @@ const shaftMeshes = [];
     { x:  6.8, z: -1.2, h:  8.5, rTop: .38, rBot: 1.9, tilt: .26, dir:  1.0 },
     { x: -1.0, z:  7.4, h: 10.0, rTop: .50, rBot: 2.6, tilt: .34, dir: -1.0 },
   ];
-  for (const s of shafts) {
-    const geo = new THREE.CylinderGeometry(s.rTop, s.rBot, s.h, 14, 1, true);
-    const m = new THREE.Mesh(geo, shaftMat);
-    m.position.set(s.x, s.h * .5 - 1.2, s.z);
-    m.rotation.z = s.tilt * s.dir;
-    m.rotation.x = s.tilt * .45;
-    m.renderOrder = 3;
-    world.add(m);
-    shaftMeshes.push(m);
-  }
+  /* 4 束光柱烘成 1 个几何体（1 次绘制）：变换直接烘进顶点，modelMatrix 保持单位阵 */
+  const shaftParts = shafts.map(s => {
+    const g = new THREE.CylinderGeometry(s.rTop, s.rBot, s.h, 14, 1, true);
+    g.applyMatrix4(new THREE.Matrix4().compose(
+      new THREE.Vector3(s.x, s.h * .5 - 1.2, s.z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(s.tilt * .45, 0, s.tilt * s.dir)),
+      new THREE.Vector3(1, 1, 1)));
+    return g;
+  });
+  const shaftGeo = mergeGeometries(shaftParts, false);
+  shaftParts.forEach(g => g.dispose());
+  const shaftMesh = new THREE.Mesh(shaftGeo, shaftMat);
+  shaftMesh.renderOrder = 3;
+  world.add(shaftMesh);
+  shaftMeshes.push(shaftMesh);
 }
 
 /* 炊烟 */
@@ -2978,6 +3015,12 @@ function updateFlies(dt){
     if (f.caught && t >= f.respawn) f.caught = false;      // 抓走 45s 后重新出现（金萤 90s）
     const want = f.caught ? 0 : 1;
     f.alive += (want - f.alive) * Math.min(1, dt * 2.2);
+    if (f.caught && f.alive < .002 && !(f.stunT > 0)){
+      // 已完全隐没：位置与透明度都不再变化，只在刚隐没的那一帧把透明度写 0
+      if (!f._hidden){ f._hidden = true; fa.setX(f.idx * 2, 0); fa.setX(f.idx * 2 + 1, 0); any = true; }
+      continue;
+    }
+    f._hidden = false;
     // 绕基点做李萨如飘飞（三轴不同频率），萤火虫不会走直线；
     // 被雷震落的几只（stunT>0）原地抖，给你上手抓的机会
     if (f.stunT > 0){
@@ -3592,6 +3635,8 @@ function applyState(dt){
     MAT.log.roughness      = rw(.90, .55);
     MAT.logDk.roughness    = rw(.92, .52);
     MAT.stone.roughness    = rw(.95, .60);
+    MAT.rock.roughness     = rw(.93, .55);
+    MAT.mossRock.roughness = rw(.80, .48);
     MAT.endgrain.roughness = rw(.94, .55);
     groundMat.roughness    = rw(.96, .55);
 
@@ -3607,12 +3652,7 @@ function applyState(dt){
     dripFx.visible = wet > .15;
 
     // 积水洼：随雨势缩放淡入（水塘倒影裁剪面在其上方，互不干扰）
-    for (const pd of puddles){
-      const k = Math.max(0, Math.min(1, (wet - .25) / .5));
-      pd.visible = k > .02;
-      const s = .35 + .65 * k;
-      pd.scale.set(s, 1, s);
-    }
+    setPuddleLevel(Math.max(0, Math.min(1, (wet - .25) / .5)));
 
     // 水面
     waterU.uDay.value = d;
@@ -4633,7 +4673,7 @@ function loop(){
     _lastFpX = FP.pos.x; _lastFpZ = FP.pos.z;
     _shadowDirty = false;
   }
-  if (REFL_ON && !ECO_MODE) renderReflection();
+  if (REFL_ON) { setReflEnabled(!ECO_MODE); if (!ECO_MODE) renderReflection(); }
   if (window.__composerOff) {
     renderer.setRenderTarget(null);
     renderer.render(scene, camera);
@@ -4744,7 +4784,7 @@ window.__scene = {
   /* 阶段16 导出：小屋日志（天数/累计采集/点火/庆祝标志）+ 惰性人物 */
   journal: JOURNAL, journalToggle: () => toggleJournal(), journalMilestones,
   /* 阶段17 导出：采集物高亮 / 灯笼耐久 / 萤火虫捕捉 */
-  forageHighlight: () => FORAGE.hl, forageFocus: () => FORAGE.near, forageNearest,
+  forageHighlight: () => FORAGE.hl, forageFocus: () => FORAGE.near,
   eat: EAT, eatCooked, eatK, pick: PICK,
   lantern: window.__lanternState, toggleLantern,
   flies: FLIES, catchFly, fliesActive,

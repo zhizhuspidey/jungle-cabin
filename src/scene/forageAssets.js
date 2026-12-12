@@ -37,45 +37,208 @@ export function buildForageAssets({ world, scene, renderer, TEX, U, D, drnd, inP
   const FORAGE_ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
   {
+    /* 新增几何细节专用局部 PRNG：绝不消耗 D() / drnd() 布局流 */
+    let _pState = 0x2f6e2b1;
+    const PR = () => {
+      _pState = (_pState + 0x6D2B79F5) | 0;
+      let t = Math.imul(_pState ^ (_pState >>> 15), 1 | _pState);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const prnd = (a, b) => a + PR() * (b - a);
+
     const withColor = (geo, hex) => {
       const c = new THREE.Color(hex), n = geo.attributes.position.count, arr = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
       geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
       return geo;
     };
-    const vcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9 });
-    const berryParts = [
-      withColor(new THREE.CylinderGeometry(.018, .030, .40, 5).translate(.03, .20, 0), 0x5c452e),
-      withColor(new THREE.CylinderGeometry(.013, .022, .34, 5).rotateZ(.46).translate(.21, .30, .10), 0x4e3a26),
-      withColor(new THREE.CylinderGeometry(.012, .020, .30, 5).rotateZ(-.52).translate(-.20, .28, -.08), 0x513c28),
-      withColor(new THREE.SphereGeometry(.32, 9, 7).translate(0, .50, 0), 0x3f5c2b),
-      withColor(new THREE.SphereGeometry(.25, 8, 6).translate(.29, .40, .11), 0x496838),
-      withColor(new THREE.SphereGeometry(.24, 8, 6).translate(-.27, .39, -.11), 0x385227),
-      withColor(new THREE.SphereGeometry(.21, 7, 6).translate(.06, .70, -.15), 0x446230),
-    ];
-    for (let b = 0; b < 14; b++) {
-      const a = b * 2.39996 + .6;
-      const rr = .28 + (b % 3) * .07;
-      const yy = .38 + (b % 6) * .058;
-      berryParts.push(withColor(
-        new THREE.SphereGeometry(.072 * (b % 4 === 0 ? 1.1 : .9), 7, 5)
-          .translate(Math.cos(a) * rr, yy, Math.sin(a) * rr),
-        b % 3 === 0 ? 0xff5f72 : b % 3 === 1 ? 0xef3d55 : 0xd62c45));
-    }
-    const berryGeo = mergeGeometries(berryParts, false);
-    disposeGeos(berryParts);
+    /* 沿折线生成锥形管（平行输运标架 + 解析法线），供分枝骨架使用 */
+    const tube = (pts, radii, radial) => {
+      const n = pts.length, row = radial + 1;
+      const pos = [], nor = [], uv = [], idx = [];
+      const T = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3();
+      for (let i = 0; i < n; i++) {
+        T.subVectors(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)]).normalize();
+        if (i === 0) { N.set(1, 0, 0); if (Math.abs(T.x) > .9) N.set(0, 0, 1); }
+        N.addScaledVector(T, -N.dot(T)).normalize();
+        B.crossVectors(T, N);
+        for (let k = 0; k <= radial; k++) {
+          const ang = k / radial * Math.PI * 2, ca = Math.cos(ang), sa = Math.sin(ang);
+          const nx = N.x * ca + B.x * sa, ny = N.y * ca + B.y * sa, nz = N.z * ca + B.z * sa;
+          nor.push(nx, ny, nz);
+          pos.push(pts[i].x + nx * radii[i], pts[i].y + ny * radii[i], pts[i].z + nz * radii[i]);
+          uv.push(k / radial, i / (n - 1));
+        }
+      }
+      for (let i = 0; i < n - 1; i++)
+        for (let k = 0; k < radial; k++) {
+          const a = i * row + k, b = a + 1, c = a + row, d = c + 1;
+          idx.push(a, b, c, b, d, c);
+        }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      return g;
+    };
+    /* 把一张叶卡的 uv 重映射进贴图的一个分区，并整体平移旋转 */
+    const remapUV = (g, u0, u1, v0, v1) => {
+      const uv = g.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + (u1 - u0) * uv.getX(k), v0 + (v1 - v0) * uv.getY(k));
+      return g;
+    };
 
-    const mushParts = [
-      withColor(new THREE.CylinderGeometry(.045, .065, .2, 6).translate(0, .10, 0), 0xe8dcc8),
-      withColor(new THREE.SphereGeometry(.15, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, .20, 0), 0xb5432f),
-    ];
+    /* --- 浆果丛：分枝骨架 + 交叉叶卡 + 光泽浆果串（单位高约 0.9m，实例缩放 0.85~1.25） --- */
+    const leafCards = [], solidParts = [];
+    const STEM_N = 5;
+    for (let k = 0; k < STEM_N; k++) {
+      const a = k / STEM_N * Math.PI * 2 + prnd(-.32, .32);
+      const H = prnd(.56, .82), R = prnd(.17, .29);
+      const pts = [], radii = [];
+      for (let i = 0; i <= 4; i++) {
+        const t = i / 4, e = Math.pow(t, 1.25);
+        pts.push(new THREE.Vector3(Math.cos(a) * R * e, H * (t - .20 * t * t), Math.sin(a) * R * e));
+        radii.push(.021 - .013 * t);
+      }
+      solidParts.push(withColor(tube(pts, radii, 5), 0x4a3826));
+      /* 叶卡：沿枝 3 张，枝梢再压 1 张，叶面大致朝上并带随机倾角 */
+      for (const t of [.40, .66, .90, 1.0]) {
+        const fi = Math.min(3.999, t * 4), i0 = Math.floor(fi);
+        const p = pts[i0].clone().lerp(pts[i0 + 1], fi - i0);
+        const s = prnd(.25, .34);
+        const g = new THREE.PlaneGeometry(s, s);
+        g.rotateX(-Math.PI / 2 + prnd(-.55, .45));
+        g.rotateY(prnd(0, Math.PI * 2));
+        g.translate(p.x + prnd(-.04, .04), p.y + prnd(-.02, .05), p.z + prnd(-.04, .04));
+        leafCards.push(withColor(g, new THREE.Color().setHSL(prnd(.24, .30), prnd(.30, .45), prnd(.46, .60)).getHex()));
+      }
+      /* 浆果串：枝梢下沿垂挂 4 颗 */
+      const tip = pts[4];
+      for (let b = 0; b < 4; b++) {
+        const ba = b * 1.57 + prnd(0, 1.1), br = prnd(.030, .058);
+        solidParts.push(withColor(
+          new THREE.SphereGeometry(prnd(.030, .042), 7, 5).translate(
+            tip.x + Math.cos(ba) * br, tip.y - .035 - b * .024, tip.z + Math.sin(ba) * br),
+          b % 3 === 0 ? 0xc81e3c : b % 3 === 1 ? 0x9c1530 : 0xe2405c));
+      }
+    }
+    /* 丛心补叶：3 张交叉叶卡把中心填满，丛顶约 0.9m */
+    for (let k = 0; k < 3; k++) {
+      const s = prnd(.34, .40);
+      const g = new THREE.PlaneGeometry(s, s);
+      g.translate(0, s * .5, 0);
+      g.rotateX(prnd(-.22, .22));
+      g.rotateY(k / 3 * Math.PI + prnd(-.2, .2));
+      g.translate(0, .52, 0);
+      leafCards.push(withColor(g, new THREE.Color().setHSL(prnd(.24, .30), prnd(.30, .45), prnd(.48, .62)).getHex()));
+    }
+    const leafGeo = mergeGeometries(leafCards, false);
+    const solidGeo = mergeGeometries(solidParts, false);
+    disposeGeos(leafCards); disposeGeos(solidParts);
+    /* 分组：0 = 叶卡（alphaTest 叶片贴图），1 = 枝干 + 浆果（低粗糙度光泽） */
+    const berryGeo = mergeGeometries([leafGeo, solidGeo], true);
+    leafGeo.dispose(); solidGeo.dispose();
+    const berryLeafMat = new THREE.MeshStandardMaterial({
+      map: TEX.leaf, alphaTest: .42, side: THREE.DoubleSide, roughness: .86, metalness: 0, vertexColors: true,
+    });
+    const berryFruitMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: .26, metalness: 0,
+    });
+
+    /* --- 可采集蘑菇：LatheGeometry 弯曲菌柄 + 菌环 + 褶皱菌褶底面 + 斑点伞盖 --- */
+    const mushParts = [];
+    {
+      const lathe = (profile, segs) => new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(p[0], p[1])), segs);
+      const stem = remapUV(lathe([[.050, 0], [.056, .02], [.045, .07], [.038, .13], [.035, .19], [.037, .235]], 10), .80, .97, .05, .95);
+      const ring = remapUV(lathe([[.038, .190], [.058, .182], [.038, .174]], 10), .80, .97, .05, .95);
+      const gills = remapUV(lathe([[.037, .232], [.152, .212]], 16), .80, .97, .05, .95);
+      const cap = remapUV(lathe([[.154, .208], [.158, .222], [.142, .250], [.106, .278], [.060, .294], [0, .302]], 14), .01, .74, .05, .95);
+      withColor(stem, 0xf2e9da);
+      withColor(ring, 0xe6d9c2);
+      withColor(cap, 0xffffff);
+      /* 菌褶：沿周向交替明暗，叠出放射状褶皱（LatheGeometry 顶点序 = 周向段 × 剖面点数） */
+      const gp = gills.attributes.position, gc = new Float32Array(gp.count * 3);
+      for (let i = 0; i < gp.count; i++) {
+        const seg = (i / 2) | 0;
+        const dark = seg % 2 === 0 ? .74 : 1.0;
+        gc[i * 3] = dark; gc[i * 3 + 1] = dark * .95; gc[i * 3 + 2] = dark * .86;
+      }
+      gills.setAttribute('color', new THREE.BufferAttribute(gc, 3));
+      mushParts.push(stem, ring, gills, cap);
+    }
     const mushGeo = mergeGeometries(mushParts, false);
     disposeGeos(mushParts);
+    {
+      /* 菌柄弯曲：越往上越偏，伞盖跟着歪向一侧（比装饰蘑菇的直筒更野生） */
+      const p = mushGeo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const k = p.getY(i) / .302, k2 = k * k;
+        p.setXYZ(i, p.getX(i) + .050 * k2, p.getY(i) - .012 * k2, p.getZ(i) + .018 * k2);
+      }
+      mushGeo.computeVertexNormals();
+    }
+    const mushMat = new THREE.MeshStandardMaterial({
+      map: TEX.shroom, vertexColors: true, roughness: .60, metalness: 0, side: THREE.DoubleSide,
+    });
+
+    /* --- 散落柴火：带树皮的劈柴（弧面树皮 + 两个顺纹劈面 + 两端木心断面）+ 枯枝 --- */
+    const woodParts = [];
+    {
+      const L = .50, R = .095, arc = 2.4, segs = 6;
+      const pos = [], nor = [], uv = [], idx = [];
+      const push = (x, y, z, nx, ny, nz, u, v) => {
+        pos.push(x, y, z); nor.push(nx, ny, nz); uv.push(u, v);
+        return pos.length / 3 - 1;
+      };
+      const x0 = -L / 2, x1 = L / 2;
+      const ring = [];
+      for (let i = 0; i <= segs; i++) {                     // 树皮弧面
+        const a = -arc / 2 + arc * i / segs, cy = Math.cos(a), cz = Math.sin(a), u = .03 + .44 * i / segs;
+        ring.push([push(x0, cy * R, cz * R, 0, cy, cz, u, .05), push(x1, cy * R, cz * R, 0, cy, cz, u, .95), a, cy, cz]);
+      }
+      for (let i = 0; i < segs; i++) idx.push(ring[i][0], ring[i][1], ring[i + 1][0], ring[i][1], ring[i + 1][1], ring[i + 1][0]);
+      for (const end of [0, segs]) {                        // 两个顺纹劈面
+        const [, , a, cy, cz] = ring[end], sgn = end === 0 ? -1 : 1;
+        const ny = -Math.sin(a) * sgn, nz = Math.cos(a) * sgn;
+        const p0 = push(x0, 0, 0, 0, ny, nz, .54, .05), p1 = push(x1, 0, 0, 0, ny, nz, .54, .45);
+        const p2 = push(x0, cy * R, cz * R, 0, ny, nz, .96, .05), p3 = push(x1, cy * R, cz * R, 0, ny, nz, .96, .45);
+        idx.push(p0, p1, p2, p1, p3, p2);
+      }
+      for (const [x, nx] of [[x0, -1], [x1, 1]]) {          // 两端木心断面（扇形）
+        const c = push(x, 0, 0, nx, 0, 0, .75, .75), fan = [];
+        for (let i = 0; i <= segs; i++) {
+          const a = -arc / 2 + arc * i / segs, cy = Math.cos(a), cz = Math.sin(a);
+          fan.push(push(x, cy * R, cz * R, nx, 0, 0, .75 + cz * .19, .75 + (cy - .55) * .19));
+        }
+        for (let i = 0; i < segs; i++) idx.push(c, fan[i], fan[i + 1]);
+      }
+      const log = new THREE.BufferGeometry();
+      log.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      log.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      log.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      log.setIndex(idx);
+      log.rotateX(-.62);                                      // 侧躺：一侧劈面朝天，树皮弧面露在侧面
+      log.translate(0, .05, 0);
+      woodParts.push(log);
+      const twig = (r0, r1, len, yaw, tx, ty, tz) => remapUV(
+        new THREE.CylinderGeometry(r0, r1, len, 6).rotateZ(Math.PI / 2).rotateY(yaw).translate(tx, ty, tz),
+        .03, .47, .05, .95);
+      woodParts.push(twig(.026, .034, .40, .52, .05, .035, .17));
+      woodParts.push(twig(.011, .016, .34, -.74, -.04, .028, -.15));
+      woodParts.push(twig(.009, .013, .26, .28, .12, .095, -.06));
+    }
+    const woodGeo = mergeGeometries(woodParts, false);
+    disposeGeos(woodParts);
+    const woodMat = new THREE.MeshStandardMaterial({
+      map: TEX.firewood, roughness: .92, metalness: 0, side: THREE.DoubleSide,
+    });
 
     const defs = [
-      { type: 'wood', n: 8, geo: withColor(new THREE.CylinderGeometry(.085, .11, .5, 7).rotateZ(Math.PI / 2), 0x7a5b3d) },
-      { type: 'berry', n: 10, geo: berryGeo },
-      { type: 'mushroom', n: 12, geo: mushGeo },
+      { type: 'wood', n: 8, geo: woodGeo, mat: woodMat },
+      { type: 'berry', n: 10, geo: berryGeo, mat: [berryLeafMat, berryFruitMat] },
+      { type: 'mushroom', n: 12, geo: mushGeo, mat: mushMat },
     ];
     const M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), V4 = new THREE.Vector3(), P4 = new THREE.Vector3();
     const badCommon = (x, z) =>
@@ -101,7 +264,7 @@ export function buildForageAssets({ world, scene, renderer, TEX, U, D, drnd, inP
     const placed = [];
     const tooClose = (x, z, gap) => placed.some(o => Math.hypot(x - o.x, z - o.z) < gap);
     for (const d of defs) {
-      const im = new THREE.InstancedMesh(d.geo, vcMat, d.n);
+      const im = new THREE.InstancedMesh(d.geo, d.mat, d.n);
       const imIdx = FORAGE.im.length;
       for (let i = 0; i < d.n; i++) {
         const j = D();
