@@ -15,9 +15,9 @@
 **首日三步引导**（生火 → 烤食 → 钓鱼，`?guide=0` 可关）。
 贴图全部 canvas 程序化生成，单一源文件 `app.html` 一键构建，离线双击可开。
 
-![day](docs/images/day-clear.png)
+![day](docs/images/day-clear.jpg)
 
-![dock](docs/images/dock-day.png)
+![dock](docs/images/dock-day.jpg)
 
 ## 快速开始
 
@@ -232,6 +232,10 @@ node tools/shot-phase17.mjs         # 阶段17 四张视觉取证（夜景萤火
 > **本仓库不含人物模型。** `data/avatar-assets.js` 因版权原因被 `.gitignore` 排除；
 > 缺失时 `ensureAvatar()` 会捕获脚本注入失败并打印警告，第一人称退化为纯相机模式，
 > 碰撞、钓鱼、采集等全部玩法不受影响。自行准备的方法见文末「第三方资源与许可」。
+
+![avatar](docs/images/avatar.jpg)
+
+*本地配好模型后的实际效果：跟随视角、正脸、木栈道与湖面。仓库不含该模型，故在线演示无人物。*
 
 按 `V` 进入的跟随视角带人物模型（41.5k 三角面 / 178 关节，行走/待机/奔跑由 Mixamo 动作烘焙到骨骼）：
 - 相机挂在人物头后上方（`?fpdist=N` 调距离，默认 2.3m），带头完整可见，行走播放烘焙的 Walk/Run
