@@ -1,5 +1,11 @@
 # Jungle Cabin · 丛林小屋
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![three.js](https://img.shields.io/badge/three.js-r160-black.svg)](https://threejs.org/)
+
+> 人物模型因版权原因不随仓库分发，缺失时第一人称自动降级为纯相机模式，其余功能完整。
+> 详见 [第三方资源声明](NOTICE.md)。
+
 全程序化 three.js 场景：一座湖畔圆木小屋 + 可进入的室内 + 第一人称人物模型 + 木栈桥码头。
 昼夜轮番交替、晴/雾/雨随机轮转（被动环境，明日之后式，无手动开关）。
 玩法：钓鱼（含条件稀有鱼：月影鱼＝晴夜栈桥尽头、雨鲤＝雨天）、采集柴火/浆果/蘑菇（头顶彩色高亮光点）、
@@ -9,9 +15,9 @@
 **首日三步引导**（生火 → 烤食 → 钓鱼，`?guide=0` 可关）。
 贴图全部 canvas 程序化生成，单一源文件 `app.html` 一键构建，离线双击可开。
 
-![day](shots/ambient13d-day-clear.png)
+![day](docs/images/day-clear.png)
 
-![dock](shots/phase15-dock-day.png)
+![dock](docs/images/dock-day.png)
 
 ## 快速开始
 
@@ -223,7 +229,11 @@ node tools/shot-phase17.mjs         # 阶段17 四张视觉取证（夜景萤火
 
 ## 人物系统（移植自 new-york-city）
 
-按 `V` 进入的跟随视角带人物模型（伽罗，`data/avatar-assets.js` base64 内联，41.5k 三角面 / 178 关节）：
+> **本仓库不含人物模型。** `data/avatar-assets.js` 因版权原因被 `.gitignore` 排除；
+> 缺失时 `ensureAvatar()` 会捕获脚本注入失败并打印警告，第一人称退化为纯相机模式，
+> 碰撞、钓鱼、采集等全部玩法不受影响。自行准备的方法见文末「第三方资源与许可」。
+
+按 `V` 进入的跟随视角带人物模型（41.5k 三角面 / 178 关节，行走/待机/奔跑由 Mixamo 动作烘焙到骨骼）：
 - 相机挂在人物头后上方（`?fpdist=N` 调距离，默认 2.3m），带头完整可见，行走播放烘焙的 Walk/Run
   骨骼动画（含裙摆物理链摆动），停止回待机；
 - **移动时角色朝移动方向转身**（nyc 漫游同款 heading 逻辑，镜头不跟转）：按 A 左移时人物转向左边走，
@@ -281,4 +291,35 @@ node tools/shot-phase17.mjs         # 阶段17 四张视觉取证（夜景萤火
 炉旁 R 借炉火把灯笼补满、冷炉有柴则点火顺补；J 面板 7 枚徽章墙，未达成显「···」；
 萤 2.2m 内掠过 Web Audio 响一记极轻「嗡」纯合成零资源。鱼群实例扩到 16 尾、
 高亮/金萤/萤饵均零新增 draw call）。
+
+---
+
+## 第三方资源与许可
+
+源代码以 [MIT](LICENSE) 协议开源。完整声明见 [NOTICE.md](NOTICE.md)。
+
+**人物模型与动作不包含在本仓库中**，原因是版权：
+
+| 资源 | 权利方 | 是否随仓库分发 |
+|---|---|---|
+| 角色模型 | 原权利方（第三方配布） | 否 |
+| 骨骼动画 | Adobe Mixamo | 否（原与模型打包在同一 GLB） |
+| three / esbuild / puppeteer-core | 各自作者（MIT / Apache-2.0） | 否，由 `npm install` 获取 |
+
+`data/avatar-assets.js` 已在 `.gitignore` 中排除，git 历史中亦不含该文件。
+
+### 本地启用人物系统
+
+```bash
+# 1. 自行取得有权使用的 GLB（人体 + 动作各一段）
+# 2. 修改 tools/make-avatar-embed.mjs 顶部的 HERO / OUT 路径
+# 3. 生成内联资源
+node tools/make-avatar-embed.mjs
+# 4. 重新构建
+npm run build
+```
+
+也可以替换为任意自由许可的模型（例如 three.js 官方示例的 `RobotExpressive.glb`）。
+只要保持 `{ body, clips: { idle, walk, run } }` 的 base64 结构，
+`data/avatar-engine.js` 里的骨骼映射按目标 rig 调整即可，其余代码无需改动。
 

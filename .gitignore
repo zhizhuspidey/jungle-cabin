@@ -8,3 +8,8 @@ backup/
 # 构建产物（由 npm run build 从 app.html 生成）
 index.html
 index-cdn.html
+
+# 第三方人物模型（版权不属于本仓库，禁止随仓库分发）
+# 缺失时第一人称自动退化为纯相机模式，其余功能不受影响；
+# 需要自行准备：见 README「人物模型」一节
+data/avatar-assets.js
