@@ -1,10 +1,12 @@
 // 单一源文件 app.html（ESM 入口 + src/ 模块）
 // 产物：index.html（离线单文件，内联 esbuild 打包产物 + lib-bundle）+ index-cdn.html（CDN 版，保留 importmap）
 import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
 import * as esbuild from 'esbuild';
 import * as THREE from 'three';
 
-const ROOT = 'D:/projects/jungle-cabin';
+const ROOT = dirname(fileURLToPath(import.meta.url));
 const SRC = `${ROOT}/app.html`;
 const BUNDLE = `${ROOT}/lib-bundle.js`;
 
@@ -76,7 +78,16 @@ if (cdnJs.includes('</script')) { console.error('CDN 打包产物含 </script，
 // 组装 index.html（离线单文件）
 let html = src.replace(/[ \t]*<script type="importmap">[\s\S]*?<\/script>\s*\n/, '');
 const engineSrc = readFileSync(`${ROOT}/data/avatar-engine.js`, 'utf8');
-const assetsSrc = readFileSync(`${ROOT}/data/avatar-assets.js`, 'utf8');
+
+// 人物模型资源为可选件：因版权原因不入库（见 NOTICE.md）。
+// 缺失时构建照常成功，产物不含人物，首次进入第一人称自动退化为纯相机模式。
+let assetsSrc = '';
+try {
+  assetsSrc = readFileSync(`${ROOT}/data/avatar-assets.js`, 'utf8');
+} catch {
+  console.warn('提示：未找到 data/avatar-assets.js，本次构建不含人物模型（第一人称将退化为纯相机模式）');
+}
+
 if (engineSrc.includes('</script') || assetsSrc.includes('</script')) {
   console.error('avatar 脚本含 </script，需转义'); process.exit(1);
 }
@@ -86,7 +97,9 @@ if (!html.includes('<canvas id="app"></canvas>')) {
 html = html.replace('<canvas id="app"></canvas>', () =>
   `<canvas id="app"></canvas>\n` +
   `<script>/* 人物引擎（内联以便离线打开） */\n${engineSrc}\n</script>\n` +
-  `<script>/* 人物 base64 资源（内联以便离线打开；应用首进第一人称时才解码） */\n${assetsSrc}\n</script>`);
+  (assetsSrc
+    ? `<script>/* 人物 base64 资源（内联以便离线打开；应用首进第一人称时才解码） */\n${assetsSrc}\n</script>`
+    : ''));
 
 html = html.replace(
   /<script type="module">[\s\S]*?<\/script>/,
